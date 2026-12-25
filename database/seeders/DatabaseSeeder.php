@@ -44,7 +44,7 @@ class DatabaseSeeder extends Seeder
 
         Address::updateOrCreate(['user_id' => $customer->id, 'label' => 'Home'], [
             'line1' => '12 Gandhi Road', 'city' => 'Vellore', 'pincode' => '632004',
-            'phone' => '9876543210', 'latitude' => 12.9300, 'longitude' => 79.1500, 'is_default' => true,
+            'phone' => '9876543210', 'latitude' => round($this->centre()[0] + 0.0135, 6), 'longitude' => round($this->centre()[1] + 0.0175, 6), 'is_default' => true,
         ]);
 
         $this->seedCatalog($owner);
@@ -58,29 +58,30 @@ class DatabaseSeeder extends Seeder
     /** The four demo restaurants and their dishes. Public so `demo:catalog` can load them without any test accounts. */
     public function seedCatalog(User $owner): void
     {
+        $c = $this->centre();
         $catalog = [
-            ['Italian Den', 'italian-den', 'Italian', 'italian-den', 12.9165, 79.1325,
+            ['Italian Den', 'italian-den', 'Italian', 'italian-den', $c[0] + (0), $c[1] + (0),
                 'Delicious Italian cuisine with a variety of pasta and pizza options.', [
                     ['Spaghetti & Meatball', 359, 'img/dishes/spaghetti-meatball.svg', 'Main'],
                     ['Margherita Pizza', 299, 'img/dishes/margherita-pizza.svg', 'Main'],
                     ['Cheesy Pasta', 199, 'img/dishes/cheesy-pasta.svg', 'Main'],
                     ['Tiramisu', 519, 'img/dishes/tiramisu.svg', 'Dessert'],
                 ]],
-            ['Mexicano', 'mexicano', 'Mexican', 'mexicano', 12.9680, 79.1590,
+            ['Mexicano', 'mexicano', 'Mexican', 'mexicano', $c[0] + (0.0515), $c[1] + (0.0265),
                 'Authentic Mexican dishes that bring the flavors of Mexico to your table.', [
                     ['Tacos', 459, 'img/dishes/tacos.svg', 'Main'],
                     ['Burrito', 299, 'img/dishes/burrito.svg', 'Main'],
                     ['Chimichangas', 489, 'img/dishes/chimichangas.svg', 'Main'],
                     ['Churros', 159, 'img/dishes/churros.svg', 'Dessert'],
                 ]],
-            ['Sushi Soul', 'sushi-soul', 'Japanese', 'sushi-soul', 12.9340, 79.2090,
+            ['Sushi Soul', 'sushi-soul', 'Japanese', 'sushi-soul', $c[0] + (0.0175), $c[1] + (0.0765),
                 'Fresh and tasty sushi rolls made with the finest ingredients.', [
                     ['California Roll', 399, 'img/dishes/california-roll.svg', 'Rolls'],
                     ['Salmon Sashimi', 639, 'img/dishes/salmon-sashimi.svg', 'Sashimi'],
                     ['Temaki', 459, 'img/dishes/temaki.svg', 'Rolls'],
                     ['Hamachi', 530, 'img/dishes/hamachi.svg', 'Sashimi'],
                 ]],
-            ['Indian Nation', 'indian-nation', 'Indian', 'indian-nation', 12.8950, 79.0910,
+            ['Indian Nation', 'indian-nation', 'Indian', 'indian-nation', $c[0] + (-0.0215), $c[1] + (-0.0415),
                 'Authentic Indian flavors with every bite.', [
                     ['Hyderabadi Biriyani', 299, 'img/dishes/hyderabadi-biriyani.svg', 'Main'],
                     ['Paratha', 35, 'img/dishes/paratha.svg', 'Breads'],
@@ -115,5 +116,16 @@ class DatabaseSeeder extends Seeder
         Coupon::updateOrCreate(['code' => 'FLAT50'], [
             'type' => 'flat', 'value' => 5000, 'min_order_paise' => 20000, 'is_active' => true,
         ]);
+    }
+
+    /**
+     * Where the four demo restaurants cluster. Defaults to Vellore; set ZWIGGY_DEMO_LAT and ZWIGGY_DEMO_LNG in .env
+     * to place them around your own city, then run `php artisan db:seed` again.
+     *
+     * @return array{0: float, 1: float}
+     */
+    private function centre(): array
+    {
+        return [(float) env('ZWIGGY_DEMO_LAT', 12.9165), (float) env('ZWIGGY_DEMO_LNG', 79.1325)];
     }
 }

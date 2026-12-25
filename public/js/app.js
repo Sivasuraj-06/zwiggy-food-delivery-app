@@ -78,6 +78,11 @@
       searchText: '',
       filters: { q: '', cuisine: '', open: false, top: false, sort: 'rating', radius: '' },
       geo: { lat: null, lng: null, state: 'off' },
+      profile: { name: '', phone: '', saving: false, errors: {} },
+      pw: { current_password: '', password: '', password_confirmation: '', saving: false, errors: {} },
+      addrEdit: null,          // the address being added or edited on the profile page, or null
+      addrEditErrors: {},
+      addrBusy: false,
       suggest: { open: false, items: [], active: -1, busy: false },
       scrolled: false,
       bump: false,
@@ -413,6 +418,7 @@
         if (parts[0] === 'verified') return { name: 'verified', params: {}, query };
         if (parts[0] === 'forgot') return { name: 'forgot', params: {}, query };
         if (parts[0] === 'reset') return { name: 'reset', params: {}, query };
+        if (parts[0] === 'profile') return { name: 'profile', params: {}, query };
         if (parts[0] === 'kitchen') return { name: 'kitchen', params: {}, query };
         if (parts[0] === 'deliveries') return { name: 'deliveries', params: {}, query };
         return { name: 'notfound', params: {}, query };
@@ -426,7 +432,7 @@
 
         const titles = {
           home: 'Zwiggy: food from restaurants near you', checkout: 'Checkout | Zwiggy', orders: 'Your orders | Zwiggy',
-          order: 'Your order | Zwiggy', login: 'Log in | Zwiggy', register: 'Sign up | Zwiggy', verified: 'Email verified | Zwiggy', forgot: 'Reset your password | Zwiggy', reset: 'Choose a new password | Zwiggy', kitchen: 'Kitchen | Zwiggy', deliveries: 'Deliveries | Zwiggy', admin: 'Admin | Zwiggy', apply: 'Join Zwiggy | Zwiggy', notfound: 'Not found | Zwiggy',
+          order: 'Your order | Zwiggy', login: 'Log in | Zwiggy', register: 'Sign up | Zwiggy', verified: 'Email verified | Zwiggy', forgot: 'Reset your password | Zwiggy', reset: 'Choose a new password | Zwiggy', kitchen: 'Kitchen | Zwiggy', deliveries: 'Deliveries | Zwiggy', admin: 'Admin | Zwiggy', apply: 'Join Zwiggy | Zwiggy', profile: 'Your profile | Zwiggy', notfound: 'Not found | Zwiggy',
         };
         document.title = titles[this.route.name] || 'Zwiggy';
         if (this.route.name === 'login') document.title = this.portalCopy.page;
@@ -437,6 +443,7 @@
           case 'checkout': return this.openCheckout();
           case 'orders': return this.openOrders();
           case 'order': return this.openOrder(this.route.params.id);
+          case 'profile': return this.openProfile();
           case 'kitchen': return this.openKitchen();
           case 'deliveries': return this.openDeliveries();
           case 'admin': return this.openAdmin();
@@ -574,6 +581,7 @@
       /** A rough arrival time from the distance: 15 minutes in the kitchen plus the ride. */
       etaFor(r) {
         if (r.distance_km === null || r.distance_km === undefined) return '';
+        if (r.distance_km > 25) return '';   // too far to deliver: show the distance only
         return Math.round((15 + 3.5 * r.distance_km) / 5) * 5 + ' min';
       },
 
@@ -746,6 +754,92 @@
         this.endSession();
         this.go(back);
         this.toast('You\u2019re logged out.');
+      },
+
+      // ---- profile page (every role) ----
+      async openProfile() {
+        if (!this.user) { this.next = '/profile'; this.go('/login'); return; }
+        this.profile = { name: this.user.name || '', phone: this.user.phone || '', saving: false, errors: {} };
+        this.pw = { current_password: '', password: '', password_confirmation: '', saving: false, errors: {} };
+        this.addrEdit = null;
+        if (this.isCustomer) {
+          try { const { data } = await this.request('/addresses'); this.addresses = list(data); } catch (e) { this.handleError(e); }
+        }
+      },
+      async saveMyProfile() {
+        this.profile.saving = true; this.profile.errors = {};
+        try {
+          const { data } = await this.request('/auth/profile', { method: 'PATCH', body: { name: this.profile.name, phone: this.profile.phone || null } });
+          this.user = data; this.persist();
+          this.toast('Profile saved.');
+        } catch (e) {
+          if (e.status === 422) this.profile.errors = e.details; else this.handleError(e);
+        } finally { this.profile.saving = false; }
+      },
+      async changePassword() {
+        this.pw.saving = true; this.pw.errors = {};
+        try {
+          await this.request('/auth/password', { method: 'PUT', body: { current_password: this.pw.current_password, password: this.pw.password, password_confirmation: this.pw.password_confirmation } });
+          const back = this.isCustomer ? '/login' : this.loginPathFor({ owner: 'restaurant', delivery: 'delivery', admin: 'admin' }[this.user && this.user.role]);
+          this.endSession();
+          this.go(back);
+          this.toast('Password changed. Please log in again.');
+        } catch (e) {
+          if (e.status === 422) this.pw.errors = e.details; else this.handleError(e);
+        } finally { this.pw.saving = false; }
+      },
+      newAddr() { return { id: null, label: 'Home', line1: '', line2: '', city: '', pincode: '', phone: this.user && this.user.phone ? this.user.phone : '', latitude: null, longitude: null, pinned: false }; },
+      startAddr(a) {
+        this.addrEditErrors = {};
+        this.addrEdit = a ? { id: a.id, label: a.label || '', line1: a.line1, line2: a.line2 || '', city: a.city, pincode: a.pincode, phone: a.phone, latitude: a.latitude, longitude: a.longitude, pinned: false } : this.newAddr();
+        this.$nextTick(() => { const el = document.getElementById('pa-line1'); if (el) el.focus(); });
+      },
+      pinEditingAddress() {
+        if (!navigator.geolocation) { this.toast('This browser can\u2019t share a location.', true); return; }
+        navigator.geolocation.getCurrentPosition((pos) => {
+          this.addrEdit.latitude = +pos.coords.latitude.toFixed(6);
+          this.addrEdit.longitude = +pos.coords.longitude.toFixed(6);
+          this.addrEdit.pinned = true;
+          this.toast('Location pinned to this address.');
+        }, () => this.toast('Allow location access to pin this address.', true), { timeout: 10000 });
+      },
+      async saveAddr() {
+        const f = this.addrEdit; if (!f) return;
+        this.addrBusy = true; this.addrEditErrors = {};
+        const body = { label: f.label || 'Home', line1: f.line1, line2: f.line2 || undefined, city: f.city, pincode: f.pincode, phone: f.phone };
+        // Keep an existing pin only when the person just re-pinned it. Otherwise the server places the new text on the map.
+        if (f.pinned && f.latitude !== null) { body.latitude = f.latitude; body.longitude = f.longitude; }
+        try {
+          if (f.id) {
+            const { data } = await this.request('/addresses/' + f.id, { method: 'PUT', body });
+            this.addresses = this.addresses.map((a) => (a.id === data.id ? data : a));
+          } else {
+            const { data } = await this.request('/addresses', { method: 'POST', body });
+            this.addresses = [...this.addresses.map((a) => (data.is_default ? { ...a, is_default: false } : a)), data];
+          }
+          this.addrEdit = null;
+          this.toast('Address saved.');
+        } catch (e) {
+          if (e.status === 422) this.addrEditErrors = e.details; else this.handleError(e);
+        } finally { this.addrBusy = false; }
+      },
+      async makeDefaultAddr(a) {
+        try {
+          await this.request('/addresses/' + a.id + '/default', { method: 'POST' });
+          this.addresses = this.addresses.map((x) => ({ ...x, is_default: x.id === a.id }));
+          this.toast('Default address changed.');
+        } catch (e) { this.handleError(e); }
+      },
+      async deleteAddr(a) {
+        if (!window.confirm('Delete this address?')) return;
+        try {
+          await this.request('/addresses/' + a.id, { method: 'DELETE' });
+          const wasDefault = a.is_default;
+          this.addresses = this.addresses.filter((x) => x.id !== a.id);
+          if (wasDefault && this.addresses.length) this.addresses = this.addresses.map((x, i) => (i === 0 ? { ...x, is_default: true } : x));
+          if (this.addressId === a.id) this.addressId = null;
+          this.toast('Address deleted.');
+        } catch (e) { this.handleError(e); }
       },
 
       /** Re-read the account from the server, e.g. after the person clicked the link in their email. */

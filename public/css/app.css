@@ -1038,3 +1038,25 @@ strong, b, .field__label, .dcard__name, .rcard__name { font-weight: 800; }
 .pin--bike { background: #fff; }
 .pin--bike svg, .pin--home svg { display: block; }
 @media (max-width: 640px) { .mapcard__map { height: 260px; } }
+
+/* ---- Profile page ---- */
+.profile { max-width: 760px; }
+.panel { margin: 22px 0; padding: 22px; border: 2px solid var(--ink); border-radius: var(--radius-m); background: var(--paper); box-shadow: var(--shadow-s); }
+.panel__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.panel__title { margin: 0 0 14px; font-family: var(--font-display); font-size: 1.35rem; font-weight: 400; color: var(--ink); }
+.panel__head .panel__title { margin-bottom: 0; }
+.panel__sub { margin: 0 0 12px; font-size: 1.05rem; font-weight: 800; }
+.form-grid { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.form-grid .field--wide { grid-column: 1 / -1; }
+.addr-form--open { display: block; }
+.addr-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; }
+.addr-item { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding: 12px 14px; border: 2px solid var(--line); border-radius: var(--radius-s, 12px); background: #fff; }
+.addr-item__body { flex: 1 1 260px; min-width: 0; }
+.addr-item__actions { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.tag { display: inline-block; margin-left: 6px; padding: 1px 9px; border: 2px solid var(--ink); border-radius: 999px; background: var(--turmeric); font-size: .72rem; font-weight: 800; vertical-align: middle; }
+.tag--map { background: var(--leaf-wash); }
+.tag--warn { background: #fff; border-style: dashed; color: var(--mute); }
+.link-btn--danger { color: #b3261e; }
+a.nav-user { color: inherit; text-decoration: none; font-weight: 800; }
+a.nav-user:hover, a.nav-user[aria-current="page"] { text-decoration: underline; text-underline-offset: 4px; }
+@media (max-width: 640px) { .form-grid { grid-template-columns: minmax(0, 1fr); } .panel { padding: 16px; } }

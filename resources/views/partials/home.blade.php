@@ -171,7 +171,7 @@
                                         <span class="muted" x-text="'(' + r.ratings_count + ')'"></span>
                                     </span>
                                     <span class="rcard__new" x-show="r.ratings_count === 0">New</span>
-                                    <span class="rcard__dist" x-show="r.distance_km !== null && r.distance_km !== undefined" x-text="r.distance_km + ' km, ' + etaFor(r)"></span>
+                                    <span class="rcard__dist" x-show="r.distance_km !== null && r.distance_km !== undefined" x-text="r.distance_km + ' km' + (etaFor(r) ? ', ' + etaFor(r) : ', too far to deliver')"></span>
                                 </p>
                             </div>
                         </div>

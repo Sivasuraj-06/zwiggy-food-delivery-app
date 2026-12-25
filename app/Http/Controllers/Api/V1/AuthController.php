@@ -57,6 +57,39 @@ class AuthController extends Controller
         return response()->json(['data' => new UserResource($request->user())]);
     }
 
+    /** Name and phone only. The email is the login and the verified identity, so it is not editable here. */
+    public function updateProfile(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'min:2', 'max:100'],
+            'phone' => ['nullable', 'string', 'regex:/^[6-9]\d{9}$/'],
+        ]);
+
+        $user = $request->user();
+        $user->forceFill(['name' => trim($data['name']), 'phone' => $data['phone'] ?? null])->save();
+
+        return response()->json(['data' => new UserResource($user->refresh())]);
+    }
+
+    /** Needs the current password. Every session is signed out afterwards, this one included. */
+    public function changePassword(Request $request, AuthService $auth): JsonResponse
+    {
+        $data = $request->validate([
+            'current_password' => ['required', 'string'],
+            'password' => ['required', 'confirmed', \Illuminate\Validation\Rules\Password::min(8)->letters()->numbers(), 'different:current_password'],
+        ]);
+
+        $user = $request->user();
+        if (! \Illuminate\Support\Facades\Hash::check($data['current_password'], $user->password)) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['current_password' => ['The current password is not correct.']]);
+        }
+
+        $user->forceFill(['password' => \Illuminate\Support\Facades\Hash::make($data['password'])])->save();
+        $auth->revokeEverything($user->id);
+
+        return response()->json(['data' => ['changed' => true]]);
+    }
+
     public function verifyEmail(Request $request, int $id, string $hash): JsonResponse
     {
         $this->markVerified($id, $hash);

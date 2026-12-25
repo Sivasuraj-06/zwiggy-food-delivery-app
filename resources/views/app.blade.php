@@ -30,6 +30,7 @@
         @include('partials.courier')
         @include('partials.admin')
         @include('partials.apply')
+        @include('partials.profile')
 
         <template x-if="route.name === 'verified'">
             <div class="empty">

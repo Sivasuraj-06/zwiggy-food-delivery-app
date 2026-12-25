@@ -44,6 +44,8 @@ Route::prefix('v1')->group(function () {
 
         Route::middleware('auth:sanctum')->group(function () {
             Route::get('me', [AuthController::class, 'me']);
+            Route::patch('profile', [AuthController::class, 'updateProfile']);
+            Route::put('password', [AuthController::class, 'changePassword'])->middleware('throttle:6,1');
             Route::post('logout', [AuthController::class, 'logout']);
             Route::post('email/resend', [AuthController::class, 'resendVerification'])->middleware('throttle:6,1');
         });
@@ -69,6 +71,7 @@ Route::prefix('v1')->group(function () {
 
         // Customer: address book, cart, checkout, payment, reviews
         Route::middleware('role:customer')->group(function () {
+            Route::post('addresses/{address}/default', [AddressController::class, 'makeDefault']);
             Route::apiResource('addresses', AddressController::class)->except('show');
 
             Route::middleware('verified.api')->group(function () {

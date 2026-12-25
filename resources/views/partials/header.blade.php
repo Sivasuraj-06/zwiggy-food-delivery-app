@@ -26,7 +26,7 @@
                 </button>
             </template>
             <template x-if="user">
-                <span class="nav-user" x-text="user.name"></span>
+                <a class="nav-user" href="#/profile" title="Your profile" x-bind:aria-current="route.name === 'profile' ? 'page' : null" x-text="user.name"></a>
             </template>
             <template x-if="user">
                 <button type="button" class="link-btn" x-on:click="logout()">Log out</button>

@@ -32,6 +32,12 @@ final class CatalogCache
         Cache::forget('catalog:v'.self::version().':'.$key);
     }
 
+    /** Store a value under the current catalog version. */
+    public static function put(string $key, int $ttlSeconds, mixed $value): void
+    {
+        Cache::put('catalog:v'.self::version().':'.$key, $value, $ttlSeconds);
+    }
+
     /**
      * @return array{0: mixed, 1: bool} [value, wasCacheHit]
      */

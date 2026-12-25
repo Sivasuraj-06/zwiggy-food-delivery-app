@@ -72,7 +72,7 @@ class RestaurantController extends Controller
             $rows = array_map(
                 fn (array $r) => $r + ['previews' => ($previews[$r['id']] ?? collect())->pluck('image')->take(3)->values()->all()]
                     + (isset($params['lat']) ? ['distance_km' => $distances[$r['id']] ?? null] : []),
-                RestaurantResource::collection($page->getCollection())->resolve(),
+                json_decode(json_encode(RestaurantResource::collection($page->getCollection())), true),
             );
 
             return [
@@ -134,15 +134,38 @@ class RestaurantController extends Controller
             throw \App\Exceptions\ApiException::notFound('NOT_FOUND', 'Resource not found.');
         }
 
-        [$payload, $hit] = CatalogCache::remember('restaurant:'.$restaurant->id, (int) config('zwiggy.catalog_cache_ttl'), function () use ($restaurant) {
+        $build = function () use ($restaurant) {
             $restaurant->load(['menuItems' => fn ($q) => $q->where('is_available', true)->orderBy('category')->orderBy('id')]);
 
-            return ['data' => (new RestaurantResource($restaurant))->resolve()];
-        });
+            // Plain arrays, not resource objects: the menu is a nested resource, and a cached object graph comes back empty from a real
+            // (serialising) cache store such as file or Redis, which is exactly what hid every dish on the second page view.
+            return ['data' => json_decode(json_encode(new RestaurantResource($restaurant)), true)];
+        };
 
-        // A page with no dishes is never kept: if it is empty by mistake it must not stay empty for a while.
+        [$payload, $hit] = CatalogCache::remember('restaurant:'.$restaurant->id, (int) config('zwiggy.catalog_cache_ttl'), $build);
+
+        // A page with no dishes is never trusted from the cache and never kept in it. If a cached copy is empty, build the
+        // page again from the database. Only if that is empty too is the menu really empty, and that is logged with the counts.
         if (empty($payload['data']['menu'])) {
             CatalogCache::forget('restaurant:'.$restaurant->id);
+            if ($hit) {
+                $payload = $build();
+                $hit = false;
+                if (! empty($payload['data']['menu'])) {
+                    CatalogCache::put('restaurant:'.$restaurant->id, (int) config('zwiggy.catalog_cache_ttl'), $payload);
+                }
+            }
+
+            if (empty($payload['data']['menu'])) {
+                CatalogCache::forget('restaurant:'.$restaurant->id);
+                \Illuminate\Support\Facades\Log::warning('restaurant.empty_menu', [
+                    'restaurant_id' => $restaurant->id,
+                    'slug' => $restaurant->slug,
+                    'items_total' => \App\Models\MenuItem::withTrashed()->where('restaurant_id', $restaurant->id)->count(),
+                    'items_available' => \App\Models\MenuItem::where('restaurant_id', $restaurant->id)->where('is_available', true)->count(),
+                    'cache_hit' => $hit,
+                ]);
+            }
         }
 
         return response()->json($payload)->header('X-Cache', $hit ? 'HIT' : 'MISS');

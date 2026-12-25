@@ -60,10 +60,28 @@ class AddressController extends Controller
         return new AddressResource($address->refresh());
     }
 
+    public function makeDefault(Request $request, Address $address): AddressResource
+    {
+        $this->ownedBy($request, $address);
+
+        DB::transaction(function () use ($request, $address) {
+            $request->user()->addresses()->update(['is_default' => false]);
+            $address->update(['is_default' => true]);
+        });
+
+        return new AddressResource($address->refresh());
+    }
+
     public function destroy(Request $request, Address $address): Response
     {
         $this->ownedBy($request, $address);
+        $wasDefault = $address->is_default;
         $address->delete();
+
+        // Never leave a customer with addresses but no default.
+        if ($wasDefault) {
+            $request->user()->addresses()->orderBy('id')->first()?->update(['is_default' => true]);
+        }
 
         return response()->noContent();
     }
