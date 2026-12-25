@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.3']
+        php: ['8.4']
         db: [sqlite, mysql]
 
     services:
@@ -76,3 +76,26 @@ jobs:
         run: |
           if git ls-files | grep -E '(^|/)\.env$'; then echo ".env must not be committed"; exit 1; fi
           if git grep -nE 'rzp_(live|test)_[A-Za-z0-9]{10,}' -- . ':!*.md' ':!.env.example' | grep -v 'RAZORPAY_KEY_ID='; then echo "Looks like a Razorpay key in the code"; exit 1; fi
+
+  docker:
+    name: Production image builds
+    runs-on: ubuntu-latest
+    needs: [tests]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the single-container image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.web
+          push: false
+          load: true
+          tags: zwiggy-web:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Container starts and refuses to run without an APP_KEY
+        run: |
+          set +e
+          out=$(docker run --rm -e APP_ENV=production zwiggy-web:ci 2>&1); code=$?
+          echo "$out"; [ $code -ne 0 ] && echo "$out" | grep -q "APP_KEY is not set"

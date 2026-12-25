@@ -1,11 +1,11 @@
 # Zwiggy API
 
-A food-ordering backend in **Laravel 12 / PHP 8.3 / MySQL / Redis**, rebuilt from a small PHP CRUD project into a
+A food-ordering backend in **Laravel 12 / PHP 8.4 / MySQL / Redis**, rebuilt from a small PHP CRUD project into a
 production-style service: transactional order processing, server-side pricing, role-based access, payments with
 verified webhooks, async jobs, caching, real-time tracking and an admin analytics layer.
 
 > **Status:** the full test suite passes (146+ tests). CI (`.github/workflows/ci.yml`) runs it on SQLite and MySQL on
-> every push.
+> every push. See [DEPLOY.md](DEPLOY.md) for the free GitHub and Render deployment.
 
 ## Quick start
 
