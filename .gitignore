@@ -17,3 +17,11 @@
 *.log
 load/results/
 /zwiggy-api/
+CLAUDE.md
+AGENTS.md
+package.json
+vite.config.js
+.npmrc
+resources/css/app.css
+resources/js/app.js
+resources/views/welcome.blade.php
