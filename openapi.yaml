@@ -1,0 +1,272 @@
+openapi: 3.0.3
+info:
+  title: Zwiggy API
+  version: 1.0.0
+  description: |
+    Food-ordering backend. All money is integer paise (INR). Errors always use
+    `{ "error": { "code", "message", "details?", "request_id" } }`.
+    Authenticate with `Authorization: Bearer <access_token>`; access tokens last 15 minutes, refresh via /auth/refresh.
+servers:
+  - url: http://localhost:8000/api/v1
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string, example: VALIDATION_FAILED }
+            message: { type: string }
+            details: { type: object }
+            request_id: { type: string }
+    Tokens:
+      type: object
+      properties:
+        token_type: { type: string, example: Bearer }
+        access_token: { type: string }
+        expires_in: { type: integer, example: 900 }
+        refresh_token: { type: string }
+    Pricing:
+      type: object
+      properties:
+        currency: { type: string, example: INR }
+        subtotal_paise: { type: integer }
+        discount_paise: { type: integer }
+        tax_paise: { type: integer }
+        delivery_fee_paise: { type: integer }
+        total_paise: { type: integer }
+        coupon_code: { type: string, nullable: true }
+    OrderStatus:
+      type: string
+      enum: [PENDING_PAYMENT, PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY, DELIVERED, CANCELLED]
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 8-100 chars [A-Za-z0-9_-]. Retrying with the same key returns the original order (200, Idempotent-Replay true).
+      schema: { type: string }
+    OrderId: { name: id, in: path, required: true, schema: { type: integer } }
+    Page: { name: page, in: query, schema: { type: integer, minimum: 1 } }
+  responses:
+    Error: { description: Error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+security:
+  - bearer: []
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Register a customer (role cannot be chosen)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password, password_confirmation]
+              properties:
+                name: { type: string }
+                email: { type: string, format: email }
+                phone: { type: string, example: '9876543210' }
+                password: { type: string, minLength: 8 }
+                password_confirmation: { type: string }
+      responses: { '201': { description: Created }, '422': { $ref: '#/components/responses/Error' } }
+  /auth/login:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Log in (5 failed attempts per email+IP lock out for 5 minutes)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [email, password], properties: { email: { type: string }, password: { type: string } } } } }
+      responses:
+        '200': { description: Tokens, content: { application/json: { schema: { $ref: '#/components/schemas/Tokens' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Rotate tokens. Refresh tokens are single use; replaying a spent one revokes all sessions.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [refresh_token], properties: { refresh_token: { type: string } } } } }
+      responses: { '200': { description: New tokens }, '401': { $ref: '#/components/responses/Error' } }
+  /auth/logout: { post: { tags: [Auth], summary: Revoke current access token (and optional refresh token), responses: { '200': { description: OK } } } }
+  /auth/me: { get: { tags: [Auth], summary: Current user, responses: { '200': { description: User } } } }
+  /auth/email/resend: { post: { tags: [Auth], summary: Resend verification email, responses: { '200': { description: OK } } } }
+  /auth/forgot-password: { post: { tags: [Auth], security: [], summary: Send reset link (always 200), responses: { '200': { description: OK } } } }
+  /auth/reset-password: { post: { tags: [Auth], security: [], summary: Reset password (revokes all sessions), responses: { '200': { description: OK }, '422': { $ref: '#/components/responses/Error' } } } }
+  /restaurants:
+    get:
+      tags: [Catalog]
+      security: []
+      summary: List/search restaurants (cached; see X-Cache header)
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: cuisine, in: query, schema: { type: string } }
+        - { name: open, in: query, schema: { type: boolean } }
+        - { name: min_rating, in: query, schema: { type: number } }
+        - { name: sort, in: query, schema: { type: string, enum: [rating, name, newest] } }
+        - { name: per_page, in: query, schema: { type: integer, maximum: 50 } }
+        - { $ref: '#/components/parameters/Page' }
+      responses: { '200': { description: Page of restaurants } }
+  /restaurants/{slug}:
+    get:
+      tags: [Catalog]
+      security: []
+      summary: Restaurant with its available menu (cached)
+      parameters: [{ name: slug, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: Restaurant }, '404': { $ref: '#/components/responses/Error' } }
+  /restaurants/{slug}/reviews:
+    get:
+      tags: [Reviews]
+      security: []
+      parameters: [{ name: slug, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: Paginated reviews } }
+  /menu-items/search:
+    get:
+      tags: [Catalog]
+      security: []
+      summary: Dish search (FULLTEXT on MySQL)
+      parameters: [{ name: q, in: query, required: true, schema: { type: string, minLength: 2 } }]
+      responses: { '200': { description: Dishes } }
+  /menu-items/{id}/frequently-ordered-with:
+    get:
+      tags: [Catalog]
+      security: []
+      summary: Items most often bought together with this one
+      parameters: [{ $ref: '#/components/parameters/OrderId' }]
+      responses: { '200': { description: Up to 5 items } }
+  /addresses:
+    get: { tags: [Customer], summary: List addresses, responses: { '200': { description: OK } } }
+    post: { tags: [Customer], summary: Add address, responses: { '201': { description: Created } } }
+  /addresses/{id}:
+    put: { tags: [Customer], summary: Update address, parameters: [{ $ref: '#/components/parameters/OrderId' }], responses: { '200': { description: OK } } }
+    delete: { tags: [Customer], summary: Delete address, parameters: [{ $ref: '#/components/parameters/OrderId' }], responses: { '204': { description: Deleted } } }
+  /cart:
+    get:
+      tags: [Cart]
+      summary: Cart with server-computed pricing preview
+      parameters: [{ name: coupon_code, in: query, schema: { type: string } }]
+      responses: { '200': { description: Cart } }
+    delete: { tags: [Cart], summary: Empty cart, responses: { '204': { description: Cleared } } }
+  /cart/items:
+    put:
+      tags: [Cart]
+      summary: Set item quantity (0 removes). One restaurant per cart.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [menu_item_id, quantity], properties: { menu_item_id: { type: integer }, quantity: { type: integer, minimum: 0, maximum: 20 } } } } }
+      responses: { '200': { description: Cart }, '409': { $ref: '#/components/responses/Error' } }
+  /orders:
+    get: { tags: [Orders], summary: My orders, parameters: [{ $ref: '#/components/parameters/Page' }], responses: { '200': { description: Page of orders } } }
+    post:
+      tags: [Orders]
+      summary: Checkout the cart (atomic; prices computed server-side)
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [address_id, payment_method]
+              properties:
+                address_id: { type: integer }
+                payment_method: { type: string, enum: [cod, online] }
+                coupon_code: { type: string }
+                eco_packaging: { type: boolean }
+      responses:
+        '201': { description: Order created }
+        '200': { description: Replay of an earlier request with the same Idempotency-Key }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /orders/{id}:
+    get: { tags: [Orders], summary: Order detail with status history, parameters: [{ $ref: '#/components/parameters/OrderId' }], responses: { '200': { description: Order }, '403': { $ref: '#/components/responses/Error' } } }
+  /orders/{id}/cancel:
+    post: { tags: [Orders], summary: Cancel (customers only before ACCEPTED; refunds paid orders), parameters: [{ $ref: '#/components/parameters/OrderId' }], responses: { '200': { description: Cancelled } } }
+  /orders/{id}/status:
+    patch:
+      tags: [Orders]
+      summary: Move an order through its lifecycle (owner / courier / admin; enforced by the state machine)
+      parameters: [{ $ref: '#/components/parameters/OrderId' }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [status], properties: { status: { $ref: '#/components/schemas/OrderStatus' }, note: { type: string } } } } }
+      responses: { '200': { description: Updated }, '403': { $ref: '#/components/responses/Error' }, '409': { $ref: '#/components/responses/Error' } }
+  /orders/{id}/invoice: { get: { tags: [Orders], summary: HTML invoice, parameters: [{ $ref: '#/components/parameters/OrderId' }], responses: { '200': { description: HTML } } } }
+  /orders/{id}/tracking: { get: { tags: [Tracking], summary: Status, ETA and last courier position, parameters: [{ $ref: '#/components/parameters/OrderId' }], responses: { '200': { description: Snapshot } } } }
+  /orders/{id}/stream: { get: { tags: [Tracking], summary: Server-Sent Events (status, location), parameters: [{ $ref: '#/components/parameters/OrderId' }], responses: { '200': { description: text/event-stream } } } }
+  /orders/{id}/payment: { post: { tags: [Payments], summary: Start or resume an online payment, parameters: [{ $ref: '#/components/parameters/OrderId' }], responses: { '201': { description: Provider order + checkout config } } } }
+  /orders/{id}/payment/verify:
+    post:
+      tags: [Payments]
+      summary: Verify the signed checkout result (HMAC-SHA256 of provider_order_id|provider_payment_id)
+      parameters: [{ $ref: '#/components/parameters/OrderId' }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [provider_order_id, provider_payment_id, signature], properties: { provider_order_id: { type: string }, provider_payment_id: { type: string }, signature: { type: string } } } } }
+      responses: { '200': { description: Paid }, '400': { $ref: '#/components/responses/Error' } }
+  /orders/{id}/review:
+    post:
+      tags: [Reviews]
+      summary: Review a delivered order (once)
+      parameters: [{ $ref: '#/components/parameters/OrderId' }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [rating], properties: { rating: { type: integer, minimum: 1, maximum: 5 }, comment: { type: string } } } } }
+      responses: { '201': { description: Created }, '409': { $ref: '#/components/responses/Error' } }
+  /webhooks/payments:
+    post:
+      tags: [Payments]
+      security: []
+      summary: Provider webhook. Signature = HMAC-SHA256(raw body) in X-Razorpay-Signature; deduplicated by X-Razorpay-Event-Id.
+      responses: { '200': { description: processed | duplicate }, '401': { $ref: '#/components/responses/Error' } }
+  /owner/orders: { get: { tags: [Owner], summary: Kitchen queue, responses: { '200': { description: Orders } } } }
+  /owner/restaurants:
+    get: { tags: [Owner], summary: My restaurants, responses: { '200': { description: OK } } }
+    post: { tags: [Owner], summary: Create restaurant, responses: { '201': { description: Created } } }
+  /owner/restaurants/{id}:
+    put: { tags: [Owner], summary: Update, parameters: [{ $ref: '#/components/parameters/OrderId' }], responses: { '200': { description: OK } } }
+    delete: { tags: [Owner], summary: Soft delete, parameters: [{ $ref: '#/components/parameters/OrderId' }], responses: { '204': { description: Deleted } } }
+  /owner/restaurants/{id}/menu-items:
+    get: { tags: [Owner], summary: All menu items, parameters: [{ $ref: '#/components/parameters/OrderId' }], responses: { '200': { description: OK } } }
+    post: { tags: [Owner], summary: Add menu item, parameters: [{ $ref: '#/components/parameters/OrderId' }], responses: { '201': { description: Created } } }
+  /owner/menu-items/{id}:
+    put: { tags: [Owner], summary: Update menu item (price, stock, availability), parameters: [{ $ref: '#/components/parameters/OrderId' }], responses: { '200': { description: OK } } }
+    delete: { tags: [Owner], summary: Soft delete, parameters: [{ $ref: '#/components/parameters/OrderId' }], responses: { '204': { description: Deleted } } }
+  /delivery/available: { get: { tags: [Delivery], summary: Orders ready for pickup, responses: { '200': { description: Orders } } } }
+  /delivery/orders/{id}/location:
+    post:
+      tags: [Delivery]
+      summary: Courier GPS ping (assigned courier, OUT_FOR_DELIVERY only)
+      parameters: [{ $ref: '#/components/parameters/OrderId' }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [latitude, longitude], properties: { latitude: { type: number }, longitude: { type: number } } } } }
+      responses: { '201': { description: Recorded } }
+  /admin/analytics/summary:
+    get:
+      tags: [Admin]
+      summary: Orders, revenue, AOV, cancellation rate, status mix, top restaurants (DENSE_RANK)
+      parameters: [{ name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }]
+      responses: { '200': { description: Summary } }
+  /admin/analytics/revenue-daily: { get: { tags: [Admin], summary: Daily revenue with running total (window function), responses: { '200': { description: Series } } } }
+  /admin/export/orders.csv: { get: { tags: [Admin], summary: Streamed CSV export, responses: { '200': { description: text/csv } } } }
+  /health:
+    get:
+      tags: [Operations]
+      summary: Readiness probe. 200 ok or degraded (outbox backlog or parked events), 503 when database or cache is down
+      security: []
+      responses: { '200': { description: ok or degraded }, '503': { description: A dependency is down } }
+  /metrics:
+    get:
+      tags: [Operations]
+      summary: Prometheus text metrics (send Authorization Bearer METRICS_TOKEN; hidden in production without a token)
+      security: []
+      responses: { '200': { description: text/plain Prometheus exposition }, '401': { description: Bad token } }
